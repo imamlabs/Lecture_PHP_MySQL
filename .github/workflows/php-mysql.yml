@@ -1,0 +1,217 @@
+name: PHP + MySQL CI (Pertemuan yang bisa di-automation)
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: praktikum_db
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # CLI-friendly
+          - name: P02 - Koneksi PDO (CLI)
+            kind: cli
+            cmd: php Pertemuan02/02_conn_pdo.php
+
+          - name: P03 - Insert Prepared (CLI)
+            kind: cli
+            cmd: php Pertemuan03/02_insert_pdo_prepared.php
+
+          # HTTP GET
+          - name: P04 - Search (HTTP GET)
+            kind: http_get
+            url: http://127.0.0.1:8000/Pertemuan04/02_search_students.php?q=Dewi
+
+          - name: P07 - CRUD Index (HTTP GET)
+            kind: http_get
+            url: http://127.0.0.1:8000/Pertemuan07/students_crud/index.php
+
+          # HTTP POST sederhana
+          - name: P08 - Guestbook POST (HTTP POST)
+            kind: http_post
+            url: http://127.0.0.1:8000/Pertemuan08/buku_tamu/store.php
+            data: nama=CI%20User&pesan=Halo%20UTS
+
+          - name: P09 - Validasi (HTTP POST)
+            kind: http_post
+            url: http://127.0.0.1:8000/Pertemuan09/01_validate_server.php
+            data: nim=CI9999&nama=Tester&jurusan=Informatika
+
+          # Session sederhana
+          - name: P10 - Login session (HTTP session)
+            kind: http_session
+            login_url: http://127.0.0.1:8000/Pertemuan10/login.php
+            login_form: user=admin&pass=admin
+            after_url: http://127.0.0.1:8000/Pertemuan10/dashboard.php
+
+          # Auth + DB schema users
+          - name: P11 - Auth Register+Login (HTTP session + DB)
+            kind: http_session_db
+            pre_sql: Pertemuan11/schema.sql
+            register_url: http://127.0.0.1:8000/Pertemuan11/register.php
+            register_form: u=ciuser&p=cipass123
+            login_url: http://127.0.0.1:8000/Pertemuan11/login.php
+            login_form: u=ciuser&p=cipass123
+            after_url: http://127.0.0.1:8000/Pertemuan11/dashboard.php
+
+          # Relasi + seed data
+          - name: P12 - KRS Enroll (seed + HTTP)
+            kind: http_krs_seed
+            pre_sql: Pertemuan12/schema.sql
+            seed_sql: |
+              USE praktikum_db;
+              INSERT INTO students (nim,nama,jurusan) VALUES ('S001','Mhs CI','TI');
+              INSERT INTO courses (kode,nama) VALUES ('IF101','Algoritma');
+            enroll_url: http://127.0.0.1:8000/Pertemuan12/enroll_store.php
+            enroll_form: student_id=1&course_id=1
+            list_url: http://127.0.0.1:8000/Pertemuan12/enroll_list.php
+
+          # 🔥 Upload file (P13)
+          - name: P13 - Upload file (HTTP upload multipart)
+            kind: http_upload
+            pre_sql: Pertemuan13/schema.sql
+            upload_url: http://127.0.0.1:8000/Pertemuan13/upload_store.php
+            gallery_url: http://127.0.0.1:8000/Pertemuan13/gallery.php
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql, mysqli, fileinfo
+          ini-values: |
+            error_reporting=E_ALL
+            display_errors=On
+
+      - name: Tunggu MySQL siap
+        run: |
+          for i in {1..90}; do
+            if mysqladmin ping -h 127.0.0.1 -uroot -proot --silent; then
+              echo "MySQL ready"; break
+            fi
+            echo "waiting mysql... ($i)"
+            sleep 2
+          done
+
+      - name: Import schema dasar (students + guestbook)
+        run: |
+          if [ -f database/all_schemas.sql ]; then
+            mysql -h 127.0.0.1 -uroot -proot praktikum_db < database/all_schemas.sql
+          fi
+
+      - name: Sesuaikan config DB untuk CI
+        run: |
+          if [ -f config/config.php ]; then
+            php -r '
+              $p="config/config.php";
+              $c=file_get_contents($p);
+              $c=preg_replace("/\\$DB_HOST\\s*=\\s*\\x27[^\\x27]*\\x27;/","$DB_HOST = '\\\\'127.0.0.1\\\\'';", $c);
+              $c=preg_replace("/\\$DB_USER\\s*=\\s*\\x27[^\\x27]*\\x27;/","$DB_USER = '\\\\'root\\\\'';", $c);
+              $c=preg_replace("/\\$DB_PASS\\s*=\\s*\\x27[^\\x27]*\\x27;/","$DB_PASS = '\\\\'root\\\\'';", $c);
+              $c=preg_replace("/\\$DB_NAME\\s*=\\s*\\x27[^\\x27]*\\x27;/","$DB_NAME = '\\\\'praktikum_db\\\\'';", $c);
+              file_put_contents($p,$c);
+            '
+          fi
+
+      - name: Start PHP built-in server (background)
+        run: |
+          nohup php -S 127.0.0.1:8000 -t . >/dev/null 2>&1 &
+          sleep 2
+
+      # --- Jalankan sesuai matrix ---
+      - name: Run ${{ matrix.name }}
+        shell: bash
+        run: |
+          set -e
+
+          # Import skema tambahan jika diperlukan (P11, P12, P13)
+          if [ "${{ matrix.pre_sql }}" != "" ] && [ -f "${{ matrix.pre_sql }}" ]; then
+            echo "Import schema: ${{ matrix.pre_sql }}"
+            mysql -h 127.0.0.1 -uroot -proot praktikum_db < "${{ matrix.pre_sql }}"
+          fi
+
+          # Seed SQL khusus (P12)
+          if [ "${{ matrix.seed_sql }}" != "" ]; then
+            echo "${{ matrix.seed_sql }}" | mysql -h 127.0.0.1 -uroot -proot
+          fi
+
+          case "${{ matrix.kind }}" in
+            cli)
+              echo "Run CLI: ${{ matrix.cmd }}"
+              ${{
+                matrix.cmd
+              }}
+              ;;
+
+            http_get)
+              echo "GET: ${{ matrix.url }}"
+              curl -fsSL "${{ matrix.url }}" >/dev/null
+              ;;
+
+            http_post)
+              echo "POST: ${{ matrix.url }}"
+              curl -fsSL -X POST -d "${{ matrix.data }}" -c cookies.txt -b cookies.txt "${{ matrix.url }}" >/dev/null
+              ;;
+
+            http_session)
+              echo "SESSION LOGIN: ${{ matrix.login_url }}"
+              curl -fsSL -c cookies.txt -b cookies.txt -X POST -d "${{ matrix.login_form }}" "${{ matrix.login_url }}" >/dev/null
+              echo "AFTER: ${{ matrix.after_url }}"
+              curl -fsSL -c cookies.txt -b cookies.txt "${{ matrix.after_url }}" >/dev/null
+              ;;
+
+            http_session_db)
+              echo "REGISTER: ${{ matrix.register_url }}"
+              curl -fsSL -c cookies.txt -b cookies.txt -X POST -d "${{ matrix.register_form }}" "${{ matrix.register_url }}" >/dev/null
+              echo "LOGIN: ${{ matrix.login_url }}"
+              curl -fsSL -c cookies.txt -b cookies.txt -X POST -d "${{ matrix.login_form }}" "${{ matrix.login_url }}" >/dev/null
+              echo "AFTER: ${{ matrix.after_url }}"
+              curl -fsSL -c cookies.txt -b cookies.txt "${{ matrix.after_url }}" >/dev/null
+              ;;
+
+            http_krs_seed)
+              echo "ENROLL: ${{ matrix.enroll_url }}"
+              curl -fsSL -c cookies.txt -b cookies.txt -X POST -d "${{ matrix.enroll_form }}" "${{ matrix.enroll_url }}" >/dev/null
+              echo "LIST: ${{ matrix.list_url }}"
+              curl -fsSL -c cookies.txt -b cookies.txt "${{ matrix.list_url }}" >/dev/null
+              ;;
+
+            http_upload)
+              echo "Siapkan dummy PNG..."
+              mkdir -p Pertemuan13/uploads
+              # buat gambar PNG minimal (1x1) via base64
+              echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII= | base64 -d > dummy.png
+              echo "UPLOAD: ${{ matrix.upload_url }}"
+              curl -fsSL -c cookies.txt -b cookies.txt -F "f=@dummy.png;type=image/png" "${{ matrix.upload_url }}" >/dev/null
+              echo "GALLERY: ${{ matrix.gallery_url }}"
+              curl -fsSL -c cookies.txt -b cookies.txt "${{ matrix.gallery_url }}" >/dev/null
+              ;;
+
+            *)
+              echo "Unknown kind: ${{ matrix.kind }}"
+              exit 2
+              ;;
+          esac

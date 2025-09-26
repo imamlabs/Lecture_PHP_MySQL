@@ -1,0 +1,21 @@
+<!doctype html> <!-- HTML dokumen -->
+<html> <!-- Buka HTML -->
+<head> <!-- Head -->
+<meta charset="utf-8"> <!-- Charset -->
+<title>AJAX Search</title> <!-- Judul -->
+</head> <!-- Tutup head -->
+<body> <!-- Body -->
+<h1>AJAX Pencarian Mahasiswa</h1> <!-- Judul -->
+<input id="q" placeholder="ketik nama atau NIM"> <!-- Input kata kunci -->
+<button id="btn">Cari</button> <!-- Tombol cari -->
+<pre id="out"></pre> <!-- Area output -->
+<script> // Script JS
+document.getElementById('btn').onclick = async () => { // Event klik
+  const q = document.getElementById('q').value; // Ambil nilai input
+  const res = await fetch('api_search.php?q=' + encodeURIComponent(q)); // Panggil API
+  const data = await res.json(); // Parse JSON
+  document.getElementById('out').textContent = JSON.stringify(data, null, 2); // Tampilkan pretty JSON
+}; // Tutup handler
+</script> <!-- Tutup script -->
+</body> <!-- Tutup body -->
+</html> <!-- Tutup HTML -->

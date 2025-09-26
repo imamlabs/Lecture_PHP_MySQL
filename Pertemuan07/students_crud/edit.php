@@ -1,0 +1,4 @@
+<?php // Tag pembuka PHP
+// Form edit
+require_once __DIR__.'/../../config/config.php'; // Koneksi
+$id=(int)($_GET['id']??0); $st=$pdo->prepare('SELECT * FROM students WHERE id=?'); $st->execute([$id]); $d=$st->fetch(); if(!$d){ die('Data tidak ditemukan'); } echo '<h1>Edit Mahasiswa</h1>'; echo '<form method="post" action="update.php">'; echo '<input type="hidden" name="id" value="'.htmlspecialchars($d['id']).'">'; echo '<label>NIM: <input name="nim" value="'.htmlspecialchars($d['nim']).'"></label><br>'; echo '<label>Nama: <input name="nama" value="'.htmlspecialchars($d['nama']).'"></label><br>'; echo '<label>Jurusan: <input name="jurusan" value="'.htmlspecialchars($d['jurusan']).'"></label><br>'; echo '<button type="submit">Update</button>'; echo '</form>'; echo '<p><a href="index.php">Kembali</a></p>';

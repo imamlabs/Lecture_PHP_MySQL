@@ -1,0 +1,4 @@
+<?php // Tag pembuka PHP
+// Update
+require_once __DIR__.'/../../config/config.php'; // Koneksi
+$id=(int)($_POST['id']??0); $nim=trim($_POST['nim']??''); $nama=trim($_POST['nama']??''); $jurusan=trim($_POST['jurusan']??''); if($id<=0||$nim===''||$nama===''||$jurusan===''){ die('Input tidak valid'); } $st=$pdo->prepare('UPDATE students SET nim=?,nama=?,jurusan=? WHERE id=?'); $st->execute([$nim,$nama,$jurusan,$id]); header('Location: index.php'); exit;
